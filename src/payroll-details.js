@@ -1,3 +1,4 @@
+import {OPENING_BONUS_START} from './payroll.js';
 import {teacherLabel} from './teachers.js';
 function amount(value,currency){
  const number=Number(value??0);if(!Number.isFinite(number))throw Error('工资金额无效。');
@@ -6,12 +7,13 @@ function amount(value,currency){
 export function payrollDetailText(row,start,end,language='zh'){
  if(!start||!end||start>end)throw Error('请选择有效日期范围');
  const en=language==='en',currency=row.teacher.currency||'EGP';
+ const bonusLabel=end<OPENING_BONUS_START?(en?'Evening bonus':'晚间奖励'):(en?'Opening bonus':'开放时段奖励');
  const lines=[en?`Salary for ${start} — ${end}`:`这是${start} — ${end}的工资`,
  `${en?'Teacher name':'教师姓名'}：${teacherLabel(row.teacher)}`,
  `${en?'Completed lesson pay':'完课工资'}：${amount(row.lesson,currency)}`];
  if(row.teacher.payMode==='hourly'||Number(row.hourlyPay)>0)lines.push(`${en?'Hourly pay':'时长工资'}：${amount(row.hourlyPay,currency)}`);
  lines.push(`${en?'Half-pay compensation':'半薪补偿'}：${amount(row.compensation,currency)}`,
- `${en?'Evening bonus':'晚间奖励'}：${amount(row.bonus,currency)}`,
+ `${bonusLabel}：${amount(row.bonus,currency)}`,
  `${en?'Conversion bonus':'转化奖励'}：${amount(row.conversionBonus,currency)}${row.conversionBonusMultiplier===2&&row.conversionBonus>0?` (${row.converted} × ${amount(row.conversionBonusRate,currency)} × 2)`:''}`,
  `${en?'Deductions':'扣费'}：${Number(row.adjustments)>0?'+':''}${amount(row.adjustments,currency)}${Number(row.adjustments)>0?(en?' (positive manual adjustment: added pay)':'（人工调整为加款）'):''}`,
  `${en?'Other':'其他'}：${Number(row.other)>0?'+':''}${amount(row.other,currency)}`,

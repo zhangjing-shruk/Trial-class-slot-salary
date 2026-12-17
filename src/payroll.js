@@ -31,7 +31,7 @@ export function saveDateSchedule(teacher,date,ranges,reason,hasDailyRecord=false
  if(!inOperatingPeriod(date))throw Error('系统从 2026-10-20 开始记录，请选择该日或之后的日期。');
  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(new Date(date+'T12:00:00Z').getTime()))throw Error('请选择有效日期');
  if(!teacherHasStarted(teacher,date))throw Error('该日期早于老师排班开始日期。');
- if(hasDailyRecord)throw Error('该日期已录入工资，请在每日记录中通过异常调整时间，以保留原始排班');
+ if(hasDailyRecord)throw Error('该日期已录入工资，排班已锁定。');
  if(!reason.trim())throw Error('请填写排班备注');
  slotsFor(ranges);
  teacher.dateSchedules??={};teacher.dateSchedules[date]={ranges:ranges.map(r=>({start:r.start,end:r.end})),reason:reason.trim()};
@@ -56,7 +56,7 @@ function updateFixedSchedule(teacher,effective,ranges,recordDates=[],sourceEffec
  const prior=source?JSON.parse(JSON.stringify(source)):null;
  const previousTeacher=JSON.parse(JSON.stringify(teacher));
  const nextVersion=[...(teacher.schedules||[])].filter(s=>s.effective>effective).sort((a,b)=>a.effective.localeCompare(b.effective))[0];
- if(!source&&recordDates.some(d=>d>=effective&&(!nextVersion||d<nextVersion.effective)))throw Error('该排班适用期间已有工资记录，请通过每日记录的异常调整，避免改动已录入工资。');
+ if(!source&&recordDates.some(d=>d>=effective&&(!nextVersion||d<nextVersion.effective)))throw Error('该排班适用期间已有工资记录，无法修改影响已录入工资的时间。');
  for(let d=0;d<7;d++)slotsFor(ranges.filter(r=>Number(r.day)===d));
  const next={effective,ranges:JSON.parse(JSON.stringify(ranges))};
  if(source&&source.effective!==effective){
@@ -80,17 +80,55 @@ function updateFixedSchedule(teacher,effective,ranges,recordDates=[],sourceEffec
    later.ranges=[...later.ranges.filter(r=>!inherited.includes(Number(r.day))),...ranges.filter(r=>inherited.includes(Number(r.day))).map(r=>({...r}))];
   }
  }
- if(source&&recordDates.some(d=>JSON.stringify(slotsFor(scheduleFor(previousTeacher,d)))!==JSON.stringify(slotsFor(scheduleFor(teacher,d)))))throw Error('该排班适用期间已有工资记录，请通过每日记录的异常调整，避免改动已录入工资。');
+ if(source&&recordDates.some(d=>JSON.stringify(slotsFor(scheduleFor(previousTeacher,d)))!==JSON.stringify(slotsFor(scheduleFor(teacher,d)))))throw Error('该排班适用期间已有工资记录，无法修改影响已录入工资的时间。');
  teacher.lastScheduleEffective=effective;
 }
 export function effectiveSlots(teacher,date,exceptions=[]){if(!teacherHasStarted(teacher,date))return [];const s=new Set(slotsFor(scheduleFor(teacher,date)));for(const e of exceptions.filter(e=>e.kind==='add'))for(const m of slotsFor([e]))s.add(m);for(const e of exceptions.filter(e=>e.kind!=='add'))for(const m of slotsFor([e]))s.delete(m);return [...s].sort((a,b)=>a-b);}
 export const payModeLabel = mode => mode==='hourly'?'按开放时长':'按 slot 完课与补偿';
+export const OPENING_BONUS_START = '2026-12-20';
+export const openingBonusRate = currency => ({EGP:100,JOD:1.3}[currency]??0);
+export function inBonusWindow(date, minute) {
+ return minute >= (date >= OPENING_BONUS_START ? 11 : 17) * 60 && minute < 21 * 60;
+}
+
+export function hasTeacherAbsence(record) {
+ return (record.exceptions || []).some(entry => entry.kind === 'absent')
+  || (record.adjustments || []).some(entry => entry.kind === 'absent');
+}
+
+export function adjustmentReason(adjustment, english = false) {
+ if (adjustment.kind !== 'absent') return adjustment.reason || '';
+ const label = english ? 'Teacher absence' : '老师缺席';
+ return adjustment.reason ? label + ' · ' + adjustment.reason : label;
+}
+
+function openingBonusHours(teacher, date, slots, record) {
+ if (date >= OPENING_BONUS_START) {
+  if (hasTeacherAbsence(record)) return 0;
+  const eligibleSlots = slots.filter(minute => inBonusWindow(date, minute)).length;
+  return Math.max(0, Math.floor((eligibleSlots - 8) / 2));
+ }
+
+ if (teacher.currency !== 'EGP' || teacher.payMode === 'hourly') return 0;
+ let streak = 0, previous = -Infinity, hours = 0;
+ for (const minute of slots.filter(minute => inBonusWindow(date, minute))) {
+  if (minute === previous + 30) streak++;
+  else {
+   hours += Math.floor(streak / 2);
+   streak = 1;
+  }
+  previous = minute;
+ }
+ return hours + Math.floor(streak / 2);
+}
+
 export function calculate(teacher,date,record={}){
  if(!teacherHasStarted(teacher,date))return {excluded:true,payMode:teacher.payMode||'slot',paidHours:0,hourlyPay:0,slots:[],completed:0,remaining:0,halfPaySlots:0,slotRate:0,lesson:0,compensation:0,bonusHours:0,bonus:0,adjustments:0,total:0};
  if(!Number.isFinite(teacher.rate)||teacher.rate<=0||!['EGP','JOD'].includes(teacher.currency))throw Error('请先补充老师时薪和币种');
  const payMode=teacher.payMode||'slot';
  if(!['slot','hourly'].includes(payMode))throw Error('计薪方式无效');
- const slots=effectiveSlots(teacher,date,record.exceptions||[]);
+ const exceptions=record.exceptions||[];
+ const slots=effectiveSlots(teacher,date,exceptions);
  const completed=Number(record.completed??0);
  if(!Number.isInteger(completed)||completed<0||completed>slots.length)throw Error(`完课数必须为 0–${slots.length} 的整数`);
  const slotRate=Math.round(teacher.rate*1000/2),remaining=slots.length-completed;
@@ -98,12 +136,8 @@ export function calculate(teacher,date,record={}){
  const compensation=payMode==='slot'?Math.round(remaining*slotRate/2):0;
  const hourlyPay=payMode==='hourly'?slots.length*slotRate:0;
  const paidHours=payMode==='hourly'?slots.length/2:0;
- const evening=slots.filter(m=>m>=1020&&m<1260);
- let streak=0,prev=-999,bonusHours=0;
- for(const m of evening){if(m===prev+30)streak++;else{bonusHours+=Math.floor(streak/2);streak=1;}prev=m;}
- bonusHours+=Math.floor(streak/2);
- if(teacher.currency!=='EGP'||payMode==='hourly')bonusHours=0;
- const bonus=bonusHours*100000;
+ const bonusHours=openingBonusHours(teacher,date,slots,record);
+ const bonus=bonusHours*Math.round(openingBonusRate(teacher.currency)*1000);
  const adjustments=(record.adjustments||[]).reduce((s,a)=>s+Math.round(a.amount*1000),0);
  return {payMode,paidHours,hourlyPay:hourlyPay/1000,slots,completed,remaining,halfPaySlots:payMode==='slot'?remaining:0,slotRate:slotRate/1000,lesson:lesson/1000,compensation:compensation/1000,bonusHours,bonus:bonus/1000,adjustments:adjustments/1000,total:(lesson+compensation+hourlyPay+bonus+adjustments)/1000};
 }

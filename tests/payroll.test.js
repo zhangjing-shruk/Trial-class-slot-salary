@@ -27,3 +27,44 @@ test('hourly mode never awards evening bonus, including newly added evening slot
 test('hourly mode handles half-hour leave, added slots and manual adjustments',()=>{const p=calculate(hourly,'2026-10-26',{completed:3,exceptions:[{kind:'leave',start:'12:00',end:'12:30'},{kind:'add',start:'16:00',end:'17:00'}],adjustments:[{amount:-15}]});assert.equal(p.paidHours,4.5);assert.equal(p.hourlyPay,1215);assert.equal(p.total,1200);});
 test('hourly mode still validates completed lesson count',()=>assert.throws(()=>calculate(hourly,'2026-10-26',{completed:9})));
 test('hourly mode no schedule means no wage, and standard slot mode remains unchanged',()=>{assert.equal(calculate(hourly,'2026-10-20').total,0);assert.equal(calculate(t,'2026-10-25',{completed:4}).total,925);});
+
+test('the December 20 cutoff changes which bonus applies to each payroll date', () => {
+ const teacher = {...t, schedules: []};
+ const record = {exceptions: [{kind:'add',start:'16:00',end:'21:00'}]};
+ assert.equal(calculate(teacher, '2026-12-19', record).bonus, 400);
+ assert.equal(calculate(teacher, '2026-12-20', record).bonus, 100);
+});
+
+test('the new bonus counts only whole excess hours inside the window in both pay modes', () => {
+ const date = '2026-12-20';
+ const ranges = [{start:'10:30',end:'13:00'}, {start:'18:00',end:'21:30'}];
+ const teacher = {...t, schedules: [], dateSchedules: {[date]: {ranges}}};
+ assert.equal(calculate(teacher, date).bonus, 100);
+ const jodHourly = {...teacher, currency:'JOD', payMode:'hourly', rate:20};
+ const pay = calculate(jodHourly, date);
+ assert.equal(pay.bonus, 1.3);
+ assert.equal(pay.total, 121.3);
+ const halfHourLeft = {exceptions:[{kind:'leave',start:'12:30',end:'13:00'}]};
+ assert.equal(calculate(jodHourly, date, halfHourLeft).bonus, 0);
+});
+
+test('a teacher absence cancels the new daily bonus even outside the bonus window', () => {
+ const date = '2026-12-20';
+ const teacher = {...hourly, schedules: [], dateSchedules: {[date]: {ranges:[{start:'10:30',end:'17:00'}]}}};
+ const record = {exceptions:[{kind:'absent',start:'10:30',end:'11:00'}]};
+ const pay = calculate(teacher, date, record);
+ assert.equal(pay.bonus, 0);
+ assert.equal(pay.hourlyPay, 1620);
+});
+
+test('a zero-value manual absence cancels only the opening bonus', () => {
+ const date = '2026-12-20';
+ const teacher = {...hourly, schedules: [], dateSchedules: {[date]: {ranges:[{start:'11:00',end:'17:00'}]}}};
+ const other = {kind:'other', amount:-25, reason:'老师缺席相关核对'};
+ const record = {adjustments:[other]};
+ assert.equal(calculate(teacher, date, record).bonus, 200);
+ const pay = calculate(teacher, date, {adjustments:[other, {kind:'absent',amount:0,reason:''}]});
+ assert.equal(pay.bonus, 0);
+ assert.equal(pay.hourlyPay, 1620);
+ assert.equal(pay.total, 1595);
+});
