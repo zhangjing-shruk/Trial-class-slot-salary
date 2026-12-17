@@ -148,9 +148,9 @@ function openDatePicker(event){
       <label>{{say('上课日期','Class date')}}<input v-model="form.date" type="date" required/></label>
       <label>{{say('QA 日期','QA date')}}<input v-model="form.qaDate" type="date" required @dblclick="openDatePicker"/></label>
       <label class="qa-wide">{{say('课程回放链接','Class replay link')}}<input v-model.trim="form.replayUrl" type="url" inputmode="url" maxlength="4096" :required="!savedVersion?.className" placeholder="https://…"/></label>
-      <label>{{say('学生名字或简称（选填）','Student name or initials (optional)')}}<input v-model="form.student" maxlength="100"/></label>
+      <label>{{say('学生名字','Student name')}}<input v-model="form.student" maxlength="100"/></label>
       <label>{{say('课堂评价','Class evaluation')}}<select v-model="form.rating" required><option disabled value="">{{say('请选择','Select…')}}</option><option v-for="[id,zh,english] in QA_RATINGS" :key="id" :value="id">{{say(zh,english)}}</option></select></label>
-      <label class="qa-wide">{{say('反馈与建议','Notes and feedback')}}<textarea v-model="form.notes" rows="4" maxlength="1500" :placeholder="say('记录课堂表现及下一步改进建议','Describe the lesson and what to improve next')"/></label>
+      <label class="qa-wide">{{say('反馈与建议','Notes and feedback')}}<textarea v-model="form.notes" rows="9" maxlength="1500" :placeholder="say('记录课堂表现及下一步改进建议','Describe the lesson and what to improve next')"/></label>
       <fieldset class="qa-wide qa-checklist"><legend>{{say('课堂检查项','Lesson checklist')}}</legend>
        <label v-for="[id,zh,english] in QA_CHECKS" :key="id"><input v-model="form.checks" type="checkbox" :value="id"/>{{say(zh,english)}}</label>
       </fieldset>
@@ -186,7 +186,8 @@ function openDatePicker(event){
 .qa-fields :is(input:not([type=checkbox]),select,textarea){width:100%;font-weight:400}
 .qa-fields textarea{padding:10px;border:1px solid #dce5de;border-radius:6px;resize:vertical;font:inherit}
 .qa-wide{grid-column:1/-1}.qa-checklist legend{margin-bottom:9px;font-weight:600}
-.qa-checklist label{display:flex;gap:8px;align-items:center;margin-bottom:8px}
+.qa-checklist label{display:flex;gap:8px;align-items:center;width:fit-content;max-width:100%;min-height:32px;margin-bottom:5px}
+.qa-checklist input[type=checkbox]{width:14px;height:14px;min-height:0;flex:none;margin:0}
 .qa-dialog footer{display:flex;justify-content:flex-end;gap:9px;margin-top:18px}.qa-dialog footer button{display:inline-flex;align-items:center;gap:6px}
 @media(max-width:485px){.qa-fields{grid-template-columns:1fr}.qa-dialog form{padding:17px}}
 </style>
