@@ -25,7 +25,9 @@ export async function teacherQAImage(teacher, record, en) {
  const fields=[
   [en?'Teacher':'教师',teacher],
   [en?'Class date':'上课日期',record.date],
-  [en?'Class name':'课程名称',record.className],
+  ...(record.qaDate?[[en?'QA date':'QA 日期',record.qaDate]]:[]),
+  ...(record.replayUrl?[[en?'Class replay link':'课程回放链接',record.replayUrl]]:
+    record.className?[[en?'Class name':'课程名称',record.className]]:[]),
   ...(record.student?[[en?'Student':'学生',record.student]]:[]),
   [en?'Evaluation':'课堂评价',rating],
   [en?'Notes':'反馈与建议',record.notes],

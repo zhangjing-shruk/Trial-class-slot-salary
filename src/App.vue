@@ -32,7 +32,7 @@ applyConfirmedPayRules(initial);
 try{localStorage.setItem('slot-salary-v1',JSON.stringify(initial));}catch{}
 const data=ref(initial),page=ref('daily'),date=ref(today),query=ref(''),subject=ref('全部科目'),currency=ref('全部币种'),selected=ref(null),modal=ref(null),error=ref(''),notice=ref('');
 const sync=ref({status:'connecting',revision:null,error:''}),migrationConflicts=ref([]);
-let saveTimer,pollTimer,hydrating=false,saving=false,dirty=false;
+let saveTimer,pollTimer,hydrating=false,saving=null,dirty=false;
 const teachers=computed(()=>activeTeachers(data.value)),deleteName=ref('');
 const nav=[{id:'daily',label:'每日工作台',icon:LayoutDashboard},{id:'qa',label:'教师 QA',icon:ClipboardCheck},{id:'subjectBoard',label:'科目看板',icon:BookOpen},{id:'teachers',label:'老师档案',icon:Users},{id:'schedule',label:'排班管理',icon:CalendarDays},{id:'report',label:'工资汇总',icon:Wallet},{id:'conversion',label:'体验课转化',icon:ArrowUpRight}];
 const draft=ref({completed:0,exceptions:[],adjustments:[]}),teacherForm=ref({name:'',teacherId:'',conversionBonus:'',gender:'女',subject:'英语',rate:150,currency:'EGP',payMode:'slot'}),scheduleTeacher=ref(''),effective=ref(today),ranges=ref([]);
@@ -102,12 +102,24 @@ async function connectShared(){
  sync.value={status:'conflict',revision:null,error:loaded.error||'无法连接共享数据。'};
 }
 async function saveShared(){
- if(sync.value.status!=='connected'||saving)return;
- saving=true;dirty=false;
- const saved=await saveSharedState(JSON.parse(JSON.stringify(data.value)),sync.value.revision);
- saving=false;
- if(saved.status===200){sync.value={status:'connected',revision:saved.revision,error:''};if(dirty)saveTimer=setTimeout(saveShared,50);return;}
- sync.value={status:'conflict',revision:sync.value.revision,error:saved.error||'同步失败。请下载本机备份后重新加载共享数据。'};
+ if(sync.value.status!=='connected')return;
+ if(saving)return saving;
+ if(!dirty)return;
+ dirty=false;
+ saving=(async()=>{
+  const saved=await saveSharedState(JSON.parse(JSON.stringify(data.value)),sync.value.revision);
+  if(saved.status===200){sync.value={status:'connected',revision:saved.revision,error:''};if(dirty)saveTimer=setTimeout(saveShared,50);return;}
+  sync.value={status:'conflict',revision:sync.value.revision,error:saved.error||'同步失败。请下载本机备份后重新加载共享数据。'};
+ })().finally(()=>{saving=null;});
+ return saving;
+}
+async function syncTeacherQA(){
+ while(sync.value.status==='connected'&&(saving||dirty)){
+  clearTimeout(saveTimer);
+  await saveShared();
+ }
+ if(sync.value.status!=='connected')throw Error(locale.value==='en'?'The review could not be synced. Check the shared data connection.':'质检记录未能同步，请检查共享数据连接。');
+ toast(tr('质检记录已保存'));
 }
 async function reloadShared(){
  if(dirty||sync.value.status==='conflict'){backup();try{localStorage.setItem('slot-salary-unsynced-backup',JSON.stringify(data.value));}catch{}}
@@ -219,7 +231,7 @@ function clearDemo(){if(data.value.teachers.length!==1||data.value.teachers[0].i
       <div v-if="sync.error" class="error">{{tr(sync.error)}} <button @click="backup">{{tr('下载数据备份')}}</button> <button @click="reloadShared">{{tr('重新加载共享数据')}}</button></div>
       <div class="page-heading"><div><div class="eyebrow">{{ tr(page==='daily'?'YOUR DAILY OVERVIEW':page==='qa'?'QUALITY ASSURANCE':page==='subjectBoard'?'SUBJECT AVAILABILITY':page==='teachers'?'TEACHER DIRECTORY':page==='schedule'?'WEEKLY AVAILABILITY':page==='conversion'?'TRIAL CONVERSION':'PAYROLL OVERVIEW') }}</div><h1>{{ tr(nav.find(n=>n.id===page)?.label) }}</h1><p>{{ tr(page==='daily'?tr('排班、完课与工资，每一天都清清楚楚。'):page==='qa'?tr('记录体验课质检，查看每月检查进度。'):page==='subjectBoard'?tr('按科目和半小时时间查询，快速找到有哪些老师有空。'):page==='teachers'?tr('管理老师信息与时薪，支持 EGP 和 JOD。'):page==='schedule'?tr('周日到周四以固定排班为主，周五、周六可按每周实际日期安排。'):page==='conversion'?tr('按周、按月和科目统计体验课转化，支持历史补录。'):tr('按周、按月或自选日期，查看每份工资的构成。')) }}</p></div><button v-if="page==='daily'||page==='teachers'" class="primary" @click="openTeacher()"><Plus :size="17"/>{{ tr("添加老师") }}</button><button v-if="page==='report'" class="primary" @click="exportExcel"><Download :size="17"/>{{ tr("导出 Excel") }}</button></div>
       <AvailabilityBoards v-if="page==='subjectBoard'" :teachers="teachers" :records="data.records" :initial-date="boardAnchor" @date="boardAnchor=$event" @teacher="showTeacherSchedule"/>
-      <TeacherQA v-if="page==='qa'" :data="data" :connected="sync.status==='connected'" @saved="toast(tr('质检记录已保存'))"/>
+      <TeacherQA v-if="page==='qa'" :data="data" :connected="sync.status==='connected'" :sync-review="syncTeacherQA"/>
       <ConversionBoard v-if="page==='conversion'" :data="data" @edit="openConversion"/>
       <template v-if="page==='daily'">
         <div class="date-strip"><div class="date-picker"><button :aria-label='tr("前一天")' @click="shiftDay(-1)"><ChevronLeft :size="18"/></button><CalendarDays :size="17"/><input type="date" v-model="date"/><span>{{ tr(WEEKDAYS[weekday(date)]) }}</span><button :aria-label='tr("后一天")' @click="shiftDay(1)"><ChevronRight :size="18"/></button></div><button class="today-button" @click="date=today">{{ tr("今天") }}</button><span class="strip-note">{{ tr("每日数据按开罗当地日期统计") }}</span></div>

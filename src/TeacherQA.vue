@@ -7,12 +7,11 @@ import {teacherLabel} from './teachers.js';
 import {QA_CHECKS,QA_RATINGS,qaRoster,qaSlots,saveTeacherQA} from './teacher-qa.js';
 import {teacherQAImage} from './teacher-qa-image.js';
 
-const props=defineProps({data:{type:Object,required:true},connected:Boolean});
-const emit=defineEmits(['saved']);
+const props=defineProps({data:{type:Object,required:true},connected:Boolean,syncReview:{type:Function,required:true}});
 const en=computed(()=>locale.value==='en');
 const say=(zh,english)=>en.value?english:zh;
 const month=ref(cairoToday().slice(0,7)),kind=ref('monthly'),query=ref('');
-const editor=ref(null),dialog=ref(null),form=ref(null),error=ref(''),exporting=ref(false);
+const editor=ref(null),dialog=ref(null),form=ref(null),error=ref(''),exporting=ref(false),savingReview=ref(false);
 const roster=computed(()=>qaRoster(props.data,month.value));
 const newcomers=computed(()=>roster.value.filter(t=>t.qaJoinedOn?.slice(0,7)===month.value));
 const cohort=computed(()=>kind.value==='onboarding'?newcomers.value:roster.value);
@@ -34,30 +33,40 @@ async function openReview(teacher,slot){
  const current=cairoToday();
  const date=current.startsWith(month.value)?current:(teacher.qaJoinedOn?.startsWith(month.value)?teacher.qaJoinedOn:month.value+'-01');
  editor.value={teacher,slot,month:month.value};
- form.value=slot.record?{...slot.record,checks:[...slot.record.checks]}:{date,className:'',student:'',rating:'',notes:'',checks:[]};
+ form.value=slot.record?reviewForm(slot.record):{date,qaDate:current,replayUrl:'',student:'',rating:'',notes:'',checks:[]};
  error.value='';
  await nextTick();
  dialog.value?.showModal();
 }
 
-function save(){
+function reviewForm(record){
+ return {...record,qaDate:record.qaDate||'',replayUrl:record.replayUrl||'',checks:[...record.checks]};
+}
+
+async function save(){
+ if(savingReview.value||!needsSave.value)return;
  error.value='';
+ savingReview.value=true;
  try {
   if(!props.connected)throw Error(say('共享数据尚未连接，请连接后保存。','Connect to shared data before saving.'));
   const {teacher,slot,month}=editor.value;
-  if(props.data.teacherQA?.[slot.key]?.updatedAt!==slot.record?.updatedAt)
+  if(props.data.teacherQA?.[slot.key]?.updatedAt!==(editor.value.pendingUpdatedAt??slot.record?.updatedAt))
    throw Error(say('这条质检记录已更新，请重新打开后再编辑。','This review has changed. Reopen it before editing.'));
   const record=saveTeacherQA(props.data,teacher.id,month,slot.kind,slot.lesson,{...form.value,language:locale.value});
+  editor.value.pendingUpdatedAt=record.updatedAt;
+  await props.syncReview();
   editor.value={teacher,month,slot:{...slot,record}};
-  emit('saved');
+  form.value=reviewForm(record);
  } catch (failure) {
   error.value=failure.message;
+ } finally {
+  savingReview.value=false;
  }
 }
 
 async function download(){
  const {teacher,slot}=editor.value;
- if(!slot.record)return;
+ if(!slot.record||needsSave.value||exporting.value)return;
  exporting.value=true;
  error.value='';
  try {
@@ -65,7 +74,7 @@ async function download(){
   const url=URL.createObjectURL(blob);
   const link=document.createElement('a');
   link.href=url;
-  link.download=`${teacherLabel(teacher).replace(/[\\/:*?"<>|]/g,'_')}_QA_${slot.record.date}_${slot.kind}-${slot.lesson}.png`;
+  link.download=`${teacherLabel(teacher).replace(/[\\/:*?"<>|]/g,'_')}_QA_${slot.record.qaDate||slot.record.date}_${slot.kind}-${slot.lesson}.png`;
   link.click();
   setTimeout(()=>URL.revokeObjectURL(url),1000);
  }catch{
@@ -78,8 +87,14 @@ const savedVersion=computed(()=>editor.value?.slot.record);
 const hasChanges=computed(()=>{
  const saved=savedVersion.value;
  if(!saved || !form.value)return false;
- return ['date','className','student','rating','notes','checks'].some(field=>JSON.stringify(saved[field])!==JSON.stringify(form.value[field]));
+ const baseline=reviewForm(saved);
+ return ['date','qaDate','replayUrl','student','rating','notes','checks'].some(field=>JSON.stringify(baseline[field])!==JSON.stringify(form.value[field]));
 });
+const needsSave=computed(()=>!savedVersion.value||hasChanges.value||Boolean(editor.value?.pendingUpdatedAt));
+
+function openDatePicker(event){
+ try{event.currentTarget.showPicker?.();}catch{}
+}
 </script>
 
 <template>
@@ -122,16 +137,17 @@ const hasChanges=computed(()=>{
   </section>
 
   <Teleport to="body">
-   <dialog v-if="editor" ref="dialog" class="qa-dialog" aria-labelledby="qa-review-title" @close="editor=null">
+   <dialog v-if="editor" ref="dialog" class="qa-dialog" aria-labelledby="qa-review-title" @cancel="savingReview && $event.preventDefault()" @close="editor=null">
     <header>
      <h2 id="qa-review-title">{{slotName(editor.slot)}}</h2>
      <p>{{teacherLabel(editor.teacher)}} · {{editor.month}}</p>
-     <button type="button" class="qa-close" :aria-label="say('关闭','Close')" @click="dialog.close()"><X :size="20"/></button>
+     <button type="button" class="qa-close" :disabled="savingReview" :aria-label="say('关闭','Close')" @click="dialog.close()"><X :size="20"/></button>
     </header>
     <form @submit.prevent="save">
-     <fieldset :disabled="isReadOnly" class="qa-fields">
+     <fieldset :disabled="isReadOnly||savingReview" class="qa-fields">
       <label>{{say('上课日期','Class date')}}<input v-model="form.date" type="date" required/></label>
-      <label>{{say('课程名称','Class name')}}<input v-model="form.className" maxlength="120" required/></label>
+      <label>{{say('QA 日期','QA date')}}<input v-model="form.qaDate" type="date" required @dblclick="openDatePicker"/></label>
+      <label class="qa-wide">{{say('课程回放链接','Class replay link')}}<input v-model.trim="form.replayUrl" type="url" inputmode="url" maxlength="4096" :required="!savedVersion?.className" placeholder="https://…"/></label>
       <label>{{say('学生名字或简称（选填）','Student name or initials (optional)')}}<input v-model="form.student" maxlength="100"/></label>
       <label>{{say('课堂评价','Class evaluation')}}<select v-model="form.rating" required><option disabled value="">{{say('请选择','Select…')}}</option><option v-for="[id,zh,english] in QA_RATINGS" :key="id" :value="id">{{say(zh,english)}}</option></select></label>
       <label class="qa-wide">{{say('反馈与建议','Notes and feedback')}}<textarea v-model="form.notes" rows="4" maxlength="1500" :placeholder="say('记录课堂表现及下一步改进建议','Describe the lesson and what to improve next')"/></label>
@@ -141,8 +157,8 @@ const hasChanges=computed(()=>{
      </fieldset>
      <p v-if="error" class="error" role="alert">{{error}}</p>
      <footer>
-      <button v-if="savedVersion" type="button" class="secondary" :disabled="exporting || hasChanges" @click="download"><Download :size="15"/>{{say('下载 PNG','Download PNG')}}</button>
-      <button v-if="!isReadOnly" class="primary" type="submit">{{say('保存质检','Save review')}}</button>
+      <button v-if="needsSave && !isReadOnly" class="primary" type="submit" :disabled="savingReview">{{savingReview?say('保存中…','Saving…'):say('保存质检','Save review')}}</button>
+      <button v-else-if="savedVersion" type="button" class="primary" :disabled="exporting" @click="download"><Download :size="15"/>{{say('输出图片','Export image')}}</button>
      </footer>
     </form>
    </dialog>
