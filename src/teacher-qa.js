@@ -18,7 +18,7 @@ function isCalendarDate(value) {
 }
 
 export function qaRoster(data, month) {
- const reviewed = new Set(Object.values(data.teacherQA || {}).filter(record => record.month === month).map(record => record.teacherId));
+ const reviewed = new Set(Object.values(data.teacherQA || {}).filter(record => record.kind !== 'followup' && record.month === month).map(record => record.teacherId));
  return data.teachers.filter(teacher =>
   reviewed.has(teacher.id) ||
   (!teacher.deletedAt && (!teacher.qaJoinedOn || teacher.qaJoinedOn.slice(0,7) <= month))
@@ -33,13 +33,38 @@ export function qaSlots(data, teacher, month, kind) {
  });
 }
 
-export function saveTeacherQA(data, teacherId, month, kind, lesson, draft) {
+export function qaWatchlist(data) {
+ const records = Object.values(data.teacherQA || {}).sort((a,b) =>
+  (a.qaDate || a.date).localeCompare(b.qaDate || b.date) ||
+  (a.createdAt || a.updatedAt || '').localeCompare(b.createdAt || b.updatedAt || ''));
+ const progress = new Map();
+ for (const record of records) {
+  if (record.rating === 'poor' && (record.kind !== 'followup' || progress.has(record.teacherId))) {
+   progress.set(record.teacherId,{trigger:record,passed:0});
+  } else if (['excellent','average'].includes(record.rating) && progress.has(record.teacherId)) {
+   const state = progress.get(record.teacherId);
+   state.passed++;
+   if (state.passed >= 2) progress.delete(record.teacherId);
+  }
+ }
+ return data.teachers.filter(teacher => !teacher.deletedAt && progress.has(teacher.id))
+  .map(teacher => ({teacher,...progress.get(teacher.id)}));
+}
+
+export function followUpSlot(data, teacherId, id) {
+ const key = `${teacherId}:followup:${id}`;
+ return {key,id,kind:'followup',record:data.teacherQA?.[key]};
+}
+
+export function saveTeacherQA(data, teacherId, month, kind, lesson, draft, followUpId) {
  const teacher = data.teachers.find(item => item.id === teacherId);
  const en = draft.language === 'en';
  const fail = (zh, english) => { throw Error(en ? english : zh); };
- if (!teacher || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || !['monthly','onboarding'].includes(kind))
+ if (!teacher || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || !['monthly','onboarding','followup'].includes(kind))
   fail('无效的质检任务。','Invalid QA task.');
- const slot = qaSlots(data, teacher, month, kind).find(item => item.lesson === lesson);
+ const slot = kind === 'followup'
+  ? (followUpId && followUpSlot(data,teacherId,followUpId))
+  : qaSlots(data, teacher, month, kind).find(item => item.lesson === lesson);
  if (!slot || (teacher.deletedAt && !slot.record) ||
      (kind === 'onboarding' && teacher.qaJoinedOn?.slice(0,7) !== month))
   fail('该老师没有此质检任务。','This QA task is not assigned to the teacher.');
@@ -49,6 +74,11 @@ export function saveTeacherQA(data, teacherId, month, kind, lesson, draft) {
   fail('请核对上课日期。常规检查须属于所选月份，新老师的上课日期须在建档日或之后。','Check the class date. Monthly QA must use the selected month. The class cannot predate the teacher profile.');
  if (!isCalendarDate(draft.qaDate))
   fail('请选择有效的 QA 日期。','Select a valid QA date.');
+ if (kind === 'followup' && !slot.record) {
+  const state = qaWatchlist(data).find(item => item.teacher.id === teacherId);
+  if (!state || draft.qaDate < (state.trigger.qaDate || state.trigger.date))
+   fail('跟进 QA 日期须在最近一次「待改进」的 QA 日期当天或之后。','Use a follow-up QA date on or after the latest Needs Improvement QA.');
+ }
  const replayUrl = draft.replayUrl.trim();
  const legacyClassName = slot.record?.className;
  if (!replayUrl && !legacyClassName)
@@ -62,11 +92,13 @@ export function saveTeacherQA(data, teacherId, month, kind, lesson, draft) {
  if (!QA_RATINGS.some(([value]) => value === draft.rating))
   fail('请选择课堂评价。','Select an evaluation.');
  const record = {
-  teacherId, month, kind, lesson, date, qaDate:draft.qaDate, replayUrl,
+  teacherId, month:kind === 'followup' ? draft.qaDate.slice(0,7) : month, kind, date, qaDate:draft.qaDate, replayUrl,
+  ...(kind === 'followup' ? {followUpId} : {lesson}),
   ...(legacyClassName ? {className:legacyClassName} : {}),
   student: draft.student.trim(), rating: draft.rating, notes: draft.notes.trim(),
   checks: QA_CHECKS.map(([key]) => key).filter(key => draft.checks.includes(key)),
   updatedAt: new Date().toISOString(),
+  createdAt: slot.record?.createdAt || slot.record?.updatedAt || new Date().toISOString(),
  };
  // Replace the snapshot once so shared sync sees a complete record.
  data.teacherQA = {...data.teacherQA,[slot.key]:record};

@@ -4,7 +4,7 @@ import {ChevronLeft,ChevronRight,Download,X} from 'lucide-vue-next';
 import {locale,tr} from './i18n.js';
 import {cairoToday} from './payroll.js';
 import {teacherLabel} from './teachers.js';
-import {QA_CHECKS,QA_RATINGS,qaRoster,qaSlots,saveTeacherQA} from './teacher-qa.js';
+import {QA_CHECKS,QA_RATINGS,qaRoster,qaSlots,qaWatchlist,followUpSlot,saveTeacherQA} from './teacher-qa.js';
 import {teacherQAImage} from './teacher-qa-image.js';
 
 const props=defineProps({data:{type:Object,required:true},connected:Boolean,syncReview:{type:Function,required:true}});
@@ -14,12 +14,22 @@ const month=ref(cairoToday().slice(0,7)),kind=ref('monthly'),query=ref('');
 const editor=ref(null),dialog=ref(null),form=ref(null),error=ref(''),exporting=ref(false),savingReview=ref(false);
 const roster=computed(()=>qaRoster(props.data,month.value));
 const newcomers=computed(()=>roster.value.filter(t=>t.qaJoinedOn?.slice(0,7)===month.value));
+const watchlist=computed(()=>qaWatchlist(props.data));
+const matches=teacher=>teacherLabel(teacher).toLowerCase().includes(query.value.trim().toLowerCase());
+const filteredWatchlist=computed(()=>watchlist.value.filter(({teacher})=>matches(teacher)));
+const followUpHistory=computed(()=>Object.entries(props.data.teacherQA||{})
+ .filter(([,record])=>record.kind==='followup'&&record.month===month.value)
+ .flatMap(([key,record])=>{
+  const teacher=props.data.teachers.find(t=>t.id===record.teacherId);
+  return teacher&&matches(teacher)?[{teacher,slot:{key,id:record.followUpId,kind:record.kind,record}}]:[];
+ })
+ .sort((a,b)=>b.slot.record.qaDate.localeCompare(a.slot.record.qaDate)));
 const cohort=computed(()=>kind.value==='onboarding'?newcomers.value:roster.value);
 const rows=computed(()=>cohort.value.map(teacher=>({teacher,slots:qaSlots(props.data,teacher,month.value,kind.value)})));
 const filteredRows=computed(()=>rows.value.filter(({teacher})=>teacherLabel(teacher).toLowerCase().includes(query.value.trim().toLowerCase())));
 const total=computed(()=>rows.value.reduce((sum,row)=>sum+row.slots.length,0));
 const done=computed(()=>rows.value.reduce((sum,row)=>sum+row.slots.filter(slot=>slot.record).length,0));
-const slotName=slot=>slot.kind==='monthly'?say('常规检查','Monthly QA'):say(`第 ${slot.lesson} 节课`,`Class ${slot.lesson}`);
+const slotName=slot=>slot.kind==='followup'?say('跟进 QA','Follow-up QA'):slot.kind==='monthly'?say('常规检查','Monthly QA'):say(`第 ${slot.lesson} 节课`,`Class ${slot.lesson}`);
 const ratingName=key=>QA_RATINGS.find(([id])=>id===key)?.[en.value?2:1];
 const isReadOnly=computed(()=>Boolean(editor.value?.teacher.deletedAt));
 
@@ -31,12 +41,16 @@ function shiftMonth(amount){
 
 async function openReview(teacher,slot){
  const current=cairoToday();
- const date=current.startsWith(month.value)?current:(teacher.qaJoinedOn?.startsWith(month.value)?teacher.qaJoinedOn:month.value+'-01');
- editor.value={teacher,slot,month:month.value};
+ const date=slot.kind==='followup'||current.startsWith(month.value)?current:(teacher.qaJoinedOn?.startsWith(month.value)?teacher.qaJoinedOn:month.value+'-01');
+ editor.value={teacher,slot,month:slot.kind==='followup'?(slot.record?.month||current.slice(0,7)):month.value};
  form.value=slot.record?reviewForm(slot.record):{date,qaDate:current,replayUrl:'',student:'',rating:'',notes:'',checks:[]};
  error.value='';
  await nextTick();
  dialog.value?.showModal();
+}
+
+function openFollowUp(teacher){
+ return openReview(teacher,followUpSlot(props.data,teacher.id,crypto.randomUUID()));
 }
 
 function reviewForm(record){
@@ -52,10 +66,10 @@ async function save(){
   const {teacher,slot,month}=editor.value;
   if(props.data.teacherQA?.[slot.key]?.updatedAt!==(editor.value.pendingUpdatedAt??slot.record?.updatedAt))
    throw Error(say('这条质检记录已更新，请重新打开后再编辑。','This QA record has changed. Reopen it before editing.'));
-  const record=saveTeacherQA(props.data,teacher.id,month,slot.kind,slot.lesson,{...form.value,language:locale.value});
+  const record=saveTeacherQA(props.data,teacher.id,month,slot.kind,slot.lesson,{...form.value,language:locale.value},slot.id);
   editor.value.pendingUpdatedAt=record.updatedAt;
   await props.syncReview();
-  editor.value={teacher,month,slot:{...slot,record}};
+  editor.value={teacher,month:record.month,slot:{...slot,record}};
   form.value=reviewForm(record);
  } catch (failure) {
   error.value=failure.message;
@@ -74,7 +88,7 @@ async function download(){
   const url=URL.createObjectURL(blob);
   const link=document.createElement('a');
   link.href=url;
-  link.download=`${teacherLabel(teacher).replace(/[\\/:*?"<>|]/g,'_')}_QA_${slot.record.qaDate||slot.record.date}_${slot.kind}-${slot.lesson}.png`;
+  link.download=`${teacherLabel(teacher).replace(/[\\/:*?"<>|]/g,'_')}_QA_${slot.record.qaDate||slot.record.date}_${slot.kind}-${slot.lesson??slot.id}.png`;
   link.click();
   setTimeout(()=>URL.revokeObjectURL(url),1000);
  }catch{
@@ -103,6 +117,7 @@ function openDatePicker(event){
    <div class="segmented">
     <button :class="{chosen:kind==='monthly'}" @click="kind='monthly'">{{ say('月常规检查','Monthly QA') }} · {{roster.length}}</button>
     <button :class="{chosen:kind==='onboarding'}" @click="kind='onboarding'">{{ say('当月新老师','New teachers') }} · {{newcomers.length}}</button>
+    <button :class="{chosen:kind==='followup'}" @click="kind='followup'">{{say('黄名单-待改进','Watchlist · Needs Improvement')}} · {{watchlist.length}}</button>
    </div>
    <div class="date-picker">
     <button :aria-label="say('上个月','Previous month')" @click="shiftMonth(-1)"><ChevronLeft :size="17"/></button>
@@ -111,7 +126,31 @@ function openDatePicker(event){
    </div>
    <button class="secondary" @click="month=cairoToday().slice(0,7)">{{say('本月','This month')}}</button>
   </div>
-  <section class="panel">
+  <section v-if="kind==='followup'" class="panel">
+   <div class="panel-title qa-panel-title">
+    <div><h2>{{say('重点跟进','Priority follow-up')}}</h2>
+     <p>{{say('名单跨月延续。最近一次待改进后，累计两次一般或优秀即可移出。','The watchlist carries across months. Two subsequent Average or Excellent ratings clear the latest Needs Improvement rating.')}}</p></div>
+   </div>
+   <div class="qa-search"><input v-model="query" type="search" :aria-label="say('搜索老师姓名或 ID','Search by teacher name or ID')" :placeholder="say('搜索老师姓名或 ID…','Search by teacher name or ID…')"/></div>
+   <div v-if="filteredWatchlist.length" class="table-scroll">
+    <table class="qa-table">
+     <thead><tr><th scope="col">{{say('老师','Teacher')}}</th><th scope="col">{{say('最近待改进日期','Latest Needs Improvement date')}}</th><th scope="col">{{say('达标次数','Qualifying QA checks')}}</th><th scope="col">{{say('操作','Action')}}</th></tr></thead>
+     <tbody><tr v-for="{teacher,trigger,passed} in filteredWatchlist" :key="teacher.id">
+      <th scope="row">{{teacherLabel(teacher)}}</th><td>{{trigger.qaDate||trigger.date}}</td><td class="qa-progress">{{passed}} / 2</td>
+      <td><button class="secondary" @click="openFollowUp(teacher)">{{say('新增跟进 QA','Add follow-up QA')}}</button></td>
+     </tr></tbody>
+    </table>
+   </div>
+   <p v-else class="qa-empty">{{watchlist.length?say('没有符合搜索条件的老师。','No matching teachers.'):say('当前没有待跟进的老师。','No teachers currently need follow-up.')}}</p>
+   <details v-if="followUpHistory.length" class="qa-history">
+    <summary>{{say('当月跟进记录','Follow-up history for selected month')}} · {{followUpHistory.length}}</summary>
+    <ul><li v-for="{teacher,slot} in followUpHistory" :key="slot.key">
+     <span>{{teacherLabel(teacher)}} · {{slot.record.qaDate}} · {{ratingName(slot.record.rating)}}</span>
+     <button class="secondary" @click="openReview(teacher,slot)">{{say('查看记录','View QA')}}</button>
+    </li></ul>
+   </details>
+  </section>
+  <section v-else class="panel">
    <div class="panel-title qa-panel-title">
     <div><h2>{{kind==='monthly'?say('月常规检查','Monthly QA'):say('当月新老师 · 首三节课','New teachers · First three classes')}}</h2>
      <p>{{kind==='monthly'?say('每位体验课老师每月检查一次。','One QA check per trial teacher per month.'):say('按老师建档月份分组，分别记录前三节课。','Grouped by profile creation month, with a QA check for each of the first three classes.')}}</p></div>
@@ -175,6 +214,8 @@ function openDatePicker(event){
 .qa-table tbody th{background:white;color:#253730;font-size:12px}
 .qa-table td small,.qa-table th small{display:block;margin-top:6px;color:#667b70}
 .qa-empty{padding:32px 22px;color:#61776a}
+.qa-history{padding:18px 22px;border-top:1px solid #e4ebe6}.qa-history summary{cursor:pointer;color:#176d54;font-weight:600}
+.qa-history ul{padding:0;list-style:none}.qa-history li{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:8px 0}
 .qa-dialog{padding:0;border:1px solid #dce8df;border-radius:13px;color:#253730;width:min(640px,calc(100vw - 28px));max-height:calc(100dvh - 36px);margin:auto;overflow:auto}
 .qa-dialog::backdrop{background:#172b2366}
 .qa-dialog header{background:#176d54;color:white;padding:23px 26px;position:relative}
