@@ -24,5 +24,13 @@ export function mergeLocalChanges(local,remote){
   if(result.records[key]===undefined){result.records[key]=clone(value);changed++;}
   else if(!equal(value,result.records[key]))conflicts.push({teacher:key,field:'dailyRecord',local:value,shared:result.records[key]});
  }
+ for(const [key,value]of Object.entries(local.teacherQA||{})){
+  if(!result.teacherQA?.[key]){
+   (result.teacherQA??={})[key]=clone(value);
+   changed++;
+  }else if(!equal(value,result.teacherQA[key])){
+   conflicts.push({teacher:key,field:'teacherQA',local:value,shared:result.teacherQA[key]});
+  }
+ }
  return {data:result,conflicts,changed};
 }

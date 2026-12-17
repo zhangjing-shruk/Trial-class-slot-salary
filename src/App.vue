@@ -4,9 +4,10 @@ import {ref,computed,watch,onMounted,onUnmounted} from 'vue';
 import {tr,locale} from './i18n.js';
 import LanguageSwitch from './LanguageSwitch.vue';
 import TimeSelect from './TimeSelect.vue';
-import {LayoutDashboard,Users,CalendarDays,Wallet,Plus,ArrowUpRight,ChevronLeft,ChevronRight,Clock3,Sunset,Download,Check, X, Settings2,BookOpen,Info,SlidersHorizontal,Trash2} from 'lucide-vue-next';
+import {LayoutDashboard,Users,CalendarDays,Wallet,Plus,ArrowUpRight,ChevronLeft,ChevronRight,Clock3,Sunset,Download,Check, X, Settings2,BookOpen,Info,SlidersHorizontal,Trash2,ClipboardCheck} from 'lucide-vue-next';
 import * as XLSX from 'xlsx';
 import AvailabilityBoards from './AvailabilityBoards.vue';
+import TeacherQA from './TeacherQA.vue';
 import ConversionBoard from './ConversionBoard.vue';
 import {conversionDay,validateConversion,saveConversion} from './conversions.js';
 import {CONVERSION_BONUS_OPTIONS,validateConversionBonus} from './conversion-bonus.js';
@@ -33,7 +34,7 @@ const data=ref(initial),page=ref('daily'),date=ref(today),query=ref(''),subject=
 const sync=ref({status:'connecting',revision:null,error:''}),migrationConflicts=ref([]);
 let saveTimer,pollTimer,hydrating=false,saving=false,dirty=false;
 const teachers=computed(()=>activeTeachers(data.value)),deleteName=ref('');
-const nav=[{id:'daily',label:'每日工作台',icon:LayoutDashboard},{id:'teacherBoard',label:'老师课表',icon:CalendarDays},{id:'subjectBoard',label:'科目看板',icon:BookOpen},{id:'teachers',label:'老师档案',icon:Users},{id:'schedule',label:'排班管理',icon:CalendarDays},{id:'report',label:'工资汇总',icon:Wallet},{id:'conversion',label:'体验课转化',icon:ArrowUpRight}];
+const nav=[{id:'daily',label:'每日工作台',icon:LayoutDashboard},{id:'qa',label:'教师 QA',icon:ClipboardCheck},{id:'subjectBoard',label:'科目看板',icon:BookOpen},{id:'teachers',label:'老师档案',icon:Users},{id:'schedule',label:'排班管理',icon:CalendarDays},{id:'report',label:'工资汇总',icon:Wallet},{id:'conversion',label:'体验课转化',icon:ArrowUpRight}];
 const draft=ref({completed:0,exceptions:[],adjustments:[]}),teacherForm=ref({name:'',teacherId:'',conversionBonus:'',gender:'女',subject:'英语',rate:150,currency:'EGP',payMode:'slot'}),scheduleTeacher=ref(''),effective=ref(today),ranges=ref([]);
 const emptyAdjustment=()=>({kind:'',amount:0,reason:''});
 const adjustment=ref(emptyAdjustment());
@@ -44,7 +45,7 @@ function adjustmentAmount({kind,amount}){
 const scheduleSourceEffective=ref(null),newScheduleChange=ref(false);
 const scheduleSearch=ref('');
 const scheduleMode=ref('week'),weekAnchor=ref(today),dateScheduleDay=ref(today),dateRanges=ref([]),dateReason=ref('');
-const editingTeacher=ref(null),boardTeacher=ref(''),boardAnchor=ref(today);
+const editingTeacher=ref(null),boardAnchor=ref(today);
 const payrollCountTeacher=ref(null),payrollCountValue=ref(0),payrollCountSource=ref(0),payrollCountManual=ref(false),payrollCountPeriod=ref({start:'',end:''});
 const copyingPayroll=ref(false),payrollDetailDraft=ref('');
 const otherSalaryTeacher=ref(null),otherSalaryDraft=ref([]),otherSalaryPeriod=ref({start:'',end:''});
@@ -122,9 +123,16 @@ function openDaily(t){if(!teacherHasStarted(t,date.value)){toast(locale.value===
 function saveDaily(){run(()=>{if(!inOperatingPeriod(date.value))throw Error('系统从 2026-10-20 开始记录，请选择该日或之后的日期。');if(!livePay.value)throw Error('请检查完课数量，不得超过有效 slot 数。');if(draft.value.completed===''||draft.value.completed===null)throw Error('请填写完课数，未完课请填 0。');validateConversion(draft.value.completed,dailyConverted.value);const pending=adjustment.value;const hasPending=pending.kind||Number(pending.amount)!==0||pending.reason.trim();if(hasPending)appendAdjustment();data.value.conversions??={};data.value.conversions[key(selected.value.id)]={converted:Number(dailyConverted.value)};data.value.records[key(selected.value.id)]={...JSON.parse(JSON.stringify(draft.value)),completed:Number(draft.value.completed)};modal.value=null;toast('每日记录已保存到本机');});}
 function openTeacher(t=null){editingTeacher.value=t?.id||null;teacherForm.value=t?{name:t.name,teacherId:t.teacherId||'',conversionBonus:t.conversionBonus||'',gender:t.gender,subject:t.subject,rate:t.rate??'',currency:t.currency||'',payMode:t.payMode||'slot'}:{name:'',teacherId:'',conversionBonus:'',gender:'未提供',subject:'英语',rate:'',currency:'',payMode:'slot'};error.value='';modal.value='teacher';}
 function requestDelete(){deleteName.value='';error.value='';modal.value='deleteTeacher';}
-function confirmDelete(){run(()=>{const t=deleteTeacher(data.value,editingTeacher.value,deleteName.value);if(boardTeacher.value===t.id)boardTeacher.value='';modal.value=null;toast(locale.value==='en'?'Teacher deleted. Historical payroll records are retained.':'老师已删除，历史工资记录已保留。');});}
-function showTeacher(id){boardTeacher.value=id;page.value='teacherBoard';}
-function saveTeacher(){run(()=>{const f=teacherForm.value;if(!f.name.trim()||!f.subject.trim()||!Number.isFinite(Number(f.rate))||Number(f.rate)<=0||!['EGP','JOD'].includes(f.currency))throw Error('请填写姓名、科目、大于 0 的时薪和币种');validateConversionBonus(f.conversionBonus,f.currency);if(editingTeacher.value&&data.value.teachers.find(t=>t.id===editingTeacher.value)?.currency!==f.currency&&(data.value.otherSalary?.[editingTeacher.value]||[]).some(e=>!e.voided))throw Error('该老师已有其他工资记录，请先核对币种后再修改。');const fields={...f,name:f.name.trim(),teacherId:String(f.teacherId??'').trim(),subject:f.subject.trim(),rate:Number(f.rate)};if(editingTeacher.value){const t=data.value.teachers.find(t=>t.id===editingTeacher.value);Object.assign(t,fields);}else{data.value.teachers.push({...fields,id:crypto.randomUUID(),schedules:[]});}modal.value=null;toast(editingTeacher.value?'老师资料已更新，排班保持不变':'老师已添加，接下来可设置固定排班');});}
+function confirmDelete(){run(()=>{deleteTeacher(data.value,editingTeacher.value,deleteName.value);modal.value=null;toast(locale.value==='en'?'Teacher deleted. Historical payroll records are retained.':'老师已删除，历史工资记录已保留。');});}
+function showTeacherSchedule(id){
+ const teacher=teachers.value.find(item=>item.id===id);
+ if(!teacher)return;
+ scheduleSearch.value=teacherLabel(teacher);
+ weekAnchor.value=boardAnchor.value;
+ scheduleMode.value='week';
+ page.value='schedule';
+}
+function saveTeacher(){run(()=>{const f=teacherForm.value;if(!f.name.trim()||!f.subject.trim()||!Number.isFinite(Number(f.rate))||Number(f.rate)<=0||!['EGP','JOD'].includes(f.currency))throw Error('请填写姓名、科目、大于 0 的时薪和币种');validateConversionBonus(f.conversionBonus,f.currency);if(editingTeacher.value&&data.value.teachers.find(t=>t.id===editingTeacher.value)?.currency!==f.currency&&(data.value.otherSalary?.[editingTeacher.value]||[]).some(e=>!e.voided))throw Error('该老师已有其他工资记录，请先核对币种后再修改。');const fields={...f,name:f.name.trim(),teacherId:String(f.teacherId??'').trim(),subject:f.subject.trim(),rate:Number(f.rate)};if(editingTeacher.value){const t=data.value.teachers.find(t=>t.id===editingTeacher.value);Object.assign(t,fields);}else{data.value.teachers.push({...fields,id:crypto.randomUUID(),qaJoinedOn:cairoToday(),schedules:[]});}modal.value=null;toast(editingTeacher.value?'老师资料已更新，排班保持不变':'老师已添加，接下来可设置固定排班');});}
 function openSchedule(t){newScheduleChange.value=false;scheduleTeacher.value=t.id;const state=scheduleEditorState(t,today);scheduleSourceEffective.value=state.sourceEffective;effective.value=state.effective;ranges.value=state.ranges;modal.value='schedule';error.value='';}
 function setScheduleOperation(isNew){
  const teacher=data.value.teachers.find(t=>t.id===scheduleTeacher.value);
@@ -209,8 +217,9 @@ function clearDemo(){if(data.value.teachers.length!==1||data.value.teachers[0].i
       <div class="info-bar">{{locale==='en'?'Schedules and lesson wages start on October 20, 2026. Earlier dates have no availability or lesson wages. Historical conversion bonuses are calculated separately.':'课表与课时工资从 2026 年 10 月 20 日开始；此前课表为空，不计课时工资。历史转化奖励单独统计。'}}</div>
       <div v-if="migrationConflicts.length" class="error">{{locale==='en'?'Some previous local changes conflict with shared data and need review. Both versions have been preserved.':'此前本机修改与共享数据有冲突，已保留双方内容，请下载明细核对。'}}<button @click="exportMigrationConflicts">{{locale==='en'?'Download conflicts':'下载冲突明细'}}</button></div>
       <div v-if="sync.error" class="error">{{tr(sync.error)}} <button @click="backup">{{tr('下载数据备份')}}</button> <button @click="reloadShared">{{tr('重新加载共享数据')}}</button></div>
-      <div class="page-heading"><div><div class="eyebrow">{{ tr(page==='daily'?'YOUR DAILY OVERVIEW':page==='teacherBoard'?'TEACHER AVAILABILITY':page==='subjectBoard'?'SUBJECT AVAILABILITY':page==='teachers'?'TEACHER DIRECTORY':page==='schedule'?'WEEKLY AVAILABILITY':page==='conversion'?'TRIAL CONVERSION':'PAYROLL OVERVIEW') }}</div><h1>{{ tr(nav.find(n=>n.id===page)?.label) }}</h1><p>{{ tr(page==='daily'?tr('排班、完课与工资，每一天都清清楚楚。'):page==='teacherBoard'?tr('选择一位老师，查看这一周每天的可用时间。'):page==='subjectBoard'?tr('按科目和半小时时间查询，快速找到有哪些老师有空。'):page==='teachers'?tr('管理老师信息与时薪，支持 EGP 和 JOD。'):page==='schedule'?tr('周日到周四以固定排班为主，周五、周六可按每周实际日期安排。'):page==='conversion'?tr('按周、按月和科目统计体验课转化，支持历史补录。'):tr('按周、按月或自选日期，查看每份工资的构成。')) }}</p></div><button v-if="page==='daily'||page==='teachers'" class="primary" @click="openTeacher()"><Plus :size="17"/>{{ tr("添加老师") }}</button><button v-if="page==='report'" class="primary" @click="exportExcel"><Download :size="17"/>{{ tr("导出 Excel") }}</button></div>
-      <AvailabilityBoards v-if="page==='teacherBoard'||page==='subjectBoard'" :key="page" :mode="page==='teacherBoard'?'teacher':'subject'" :teachers="teachers" :records="data.records" :initial-teacher="boardTeacher" :initial-date="boardAnchor" @date="boardAnchor=$event" @edit-fixed="openSchedule" @edit-date="openDateSchedule" @teacher="showTeacher"/>
+      <div class="page-heading"><div><div class="eyebrow">{{ tr(page==='daily'?'YOUR DAILY OVERVIEW':page==='qa'?'QUALITY ASSURANCE':page==='subjectBoard'?'SUBJECT AVAILABILITY':page==='teachers'?'TEACHER DIRECTORY':page==='schedule'?'WEEKLY AVAILABILITY':page==='conversion'?'TRIAL CONVERSION':'PAYROLL OVERVIEW') }}</div><h1>{{ tr(nav.find(n=>n.id===page)?.label) }}</h1><p>{{ tr(page==='daily'?tr('排班、完课与工资，每一天都清清楚楚。'):page==='qa'?tr('记录体验课质检，查看每月检查进度。'):page==='subjectBoard'?tr('按科目和半小时时间查询，快速找到有哪些老师有空。'):page==='teachers'?tr('管理老师信息与时薪，支持 EGP 和 JOD。'):page==='schedule'?tr('周日到周四以固定排班为主，周五、周六可按每周实际日期安排。'):page==='conversion'?tr('按周、按月和科目统计体验课转化，支持历史补录。'):tr('按周、按月或自选日期，查看每份工资的构成。')) }}</p></div><button v-if="page==='daily'||page==='teachers'" class="primary" @click="openTeacher()"><Plus :size="17"/>{{ tr("添加老师") }}</button><button v-if="page==='report'" class="primary" @click="exportExcel"><Download :size="17"/>{{ tr("导出 Excel") }}</button></div>
+      <AvailabilityBoards v-if="page==='subjectBoard'" :teachers="teachers" :records="data.records" :initial-date="boardAnchor" @date="boardAnchor=$event" @teacher="showTeacherSchedule"/>
+      <TeacherQA v-if="page==='qa'" :data="data" :connected="sync.status==='connected'" @saved="toast(tr('质检记录已保存'))"/>
       <ConversionBoard v-if="page==='conversion'" :data="data" @edit="openConversion"/>
       <template v-if="page==='daily'">
         <div class="date-strip"><div class="date-picker"><button :aria-label='tr("前一天")' @click="shiftDay(-1)"><ChevronLeft :size="18"/></button><CalendarDays :size="17"/><input type="date" v-model="date"/><span>{{ tr(WEEKDAYS[weekday(date)]) }}</span><button :aria-label='tr("后一天")' @click="shiftDay(1)"><ChevronRight :size="18"/></button></div><button class="today-button" @click="date=today">{{ tr("今天") }}</button><span class="strip-note">{{ tr("每日数据按开罗当地日期统计") }}</span></div>
