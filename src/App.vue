@@ -34,7 +34,7 @@ const data=ref(initial),page=ref('daily'),date=ref(today),query=ref(''),subject=
 const sync=ref({status:'connecting',revision:null,error:''}),migrationConflicts=ref([]);
 let saveTimer,pollTimer,hydrating=false,saving=null,dirty=false;
 const teachers=computed(()=>activeTeachers(data.value)),deleteName=ref('');
-const nav=[{id:'daily',label:'每日工作台',icon:LayoutDashboard},{id:'qa',label:'教师 QA',icon:ClipboardCheck},{id:'subjectBoard',label:'科目看板',icon:BookOpen},{id:'teachers',label:'老师档案',icon:Users},{id:'schedule',label:'排班管理',icon:CalendarDays},{id:'report',label:'工资汇总',icon:Wallet},{id:'conversion',label:'体验课转化',icon:ArrowUpRight}];
+const nav=[{id:'daily',label:'每日工作台',icon:LayoutDashboard},{id:'subjectBoard',label:'科目看板',icon:BookOpen},{id:'teachers',label:'老师档案',icon:Users},{id:'schedule',label:'排班管理',icon:CalendarDays},{id:'report',label:'工资汇总',icon:Wallet},{id:'conversion',label:'体验课转化',icon:ArrowUpRight},{id:'qa',label:'教师 QA',icon:ClipboardCheck}];
 const draft=ref({completed:0,exceptions:[],adjustments:[]}),teacherForm=ref({name:'',teacherId:'',conversionBonus:'',gender:'女',subject:'英语',rate:150,currency:'EGP',payMode:'slot'}),scheduleTeacher=ref(''),effective=ref(today),ranges=ref([]);
 const emptyAdjustment=()=>({kind:'',amount:0,reason:''});
 const adjustment=ref(emptyAdjustment());
