@@ -19,7 +19,7 @@ const rows=computed(()=>cohort.value.map(teacher=>({teacher,slots:qaSlots(props.
 const filteredRows=computed(()=>rows.value.filter(({teacher})=>teacherLabel(teacher).toLowerCase().includes(query.value.trim().toLowerCase())));
 const total=computed(()=>rows.value.reduce((sum,row)=>sum+row.slots.length,0));
 const done=computed(()=>rows.value.reduce((sum,row)=>sum+row.slots.filter(slot=>slot.record).length,0));
-const slotName=slot=>slot.kind==='monthly'?say('常规检查','Monthly review'):say(`第 ${slot.lesson} 节课`,`Class ${slot.lesson}`);
+const slotName=slot=>slot.kind==='monthly'?say('常规检查','Monthly QA'):say(`第 ${slot.lesson} 节课`,`Class ${slot.lesson}`);
 const ratingName=key=>QA_RATINGS.find(([id])=>id===key)?.[en.value?2:1];
 const isReadOnly=computed(()=>Boolean(editor.value?.teacher.deletedAt));
 
@@ -51,7 +51,7 @@ async function save(){
   if(!props.connected)throw Error(say('共享数据尚未连接，请连接后保存。','Connect to shared data before saving.'));
   const {teacher,slot,month}=editor.value;
   if(props.data.teacherQA?.[slot.key]?.updatedAt!==(editor.value.pendingUpdatedAt??slot.record?.updatedAt))
-   throw Error(say('这条质检记录已更新，请重新打开后再编辑。','This review has changed. Reopen it before editing.'));
+   throw Error(say('这条质检记录已更新，请重新打开后再编辑。','This QA record has changed. Reopen it before editing.'));
   const record=saveTeacherQA(props.data,teacher.id,month,slot.kind,slot.lesson,{...form.value,language:locale.value});
   editor.value.pendingUpdatedAt=record.updatedAt;
   await props.syncReview();
@@ -101,7 +101,7 @@ function openDatePicker(event){
  <section class="qa-board">
   <div class="qa-toolbar">
    <div class="segmented">
-    <button :class="{chosen:kind==='monthly'}" @click="kind='monthly'">{{ say('月常规检查','Monthly reviews') }} · {{roster.length}}</button>
+    <button :class="{chosen:kind==='monthly'}" @click="kind='monthly'">{{ say('月常规检查','Monthly QA') }} · {{roster.length}}</button>
     <button :class="{chosen:kind==='onboarding'}" @click="kind='onboarding'">{{ say('当月新老师','New teachers') }} · {{newcomers.length}}</button>
    </div>
    <div class="date-picker">
@@ -113,8 +113,8 @@ function openDatePicker(event){
   </div>
   <section class="panel">
    <div class="panel-title qa-panel-title">
-    <div><h2>{{kind==='monthly'?say('月常规检查','Monthly reviews'):say('当月新老师 · 首三节课','New teachers · First three classes')}}</h2>
-     <p>{{kind==='monthly'?say('每位体验课老师每月检查一次。','One review per trial teacher per month.'):say('按老师建档月份分组，分别记录前三节课。','Grouped by profile creation month, with a review for each of the first three classes.')}}</p></div>
+    <div><h2>{{kind==='monthly'?say('月常规检查','Monthly QA'):say('当月新老师 · 首三节课','New teachers · First three classes')}}</h2>
+     <p>{{kind==='monthly'?say('每位体验课老师每月检查一次。','One QA check per trial teacher per month.'):say('按老师建档月份分组，分别记录前三节课。','Grouped by profile creation month, with a QA check for each of the first three classes.')}}</p></div>
     <strong class="qa-progress">{{say('已完成','Completed')}} {{done}} / {{total}}</strong>
    </div>
    <div v-if="rows.length" class="qa-search"><input v-model="query" type="search" :aria-label="say('搜索老师姓名或 ID','Search by teacher name or ID')" :placeholder="say('搜索老师姓名或 ID…','Search by teacher name or ID…')"/></div>
@@ -126,14 +126,14 @@ function openDatePicker(event){
        <th scope="row"><strong>{{teacherLabel(teacher)}}</strong><small>{{tr(teacher.subject)}}<template v-if="kind==='onboarding'"> · {{teacher.qaJoinedOn}}</template></small></th>
        <td><strong class="qa-progress">{{slots.filter(slot=>slot.record).length}} / {{slots.length}}</strong></td>
        <td v-for="slot in slots" :key="slot.key">
-        <button v-if="slot.record || !teacher.deletedAt" class="secondary" @click="openReview(teacher,slot)">{{slot.record?say('查看记录','View review'):say('质检','Review')}}</button>
+        <button v-if="slot.record || !teacher.deletedAt" class="secondary" @click="openReview(teacher,slot)">{{slot.record?say('查看记录','View QA'):say('质检','QA')}}</button>
         <small v-if="slot.record">{{slot.record.date}} · {{ratingName(slot.record.rating)}}</small>
        </td>
       </tr>
      </tbody>
     </table>
    </div>
-   <p v-else class="qa-empty">{{rows.length?say('没有符合搜索条件的老师。','No matching teachers.'):kind==='monthly'?say('暂无老师可质检。','No teachers to review.'):say('本月暂无新建档老师。','No teacher profiles were created this month.')}}</p>
+   <p v-else class="qa-empty">{{rows.length?say('没有符合搜索条件的老师。','No matching teachers.'):kind==='monthly'?say('暂无老师可质检。','No teachers to QA.'):say('本月暂无新建档老师。','No teacher profiles were created this month.')}}</p>
   </section>
 
   <Teleport to="body">
@@ -157,7 +157,7 @@ function openDatePicker(event){
      </fieldset>
      <p v-if="error" class="error" role="alert">{{error}}</p>
      <footer>
-      <button v-if="needsSave && !isReadOnly" class="primary" type="submit" :disabled="savingReview">{{savingReview?say('保存中…','Saving…'):say('保存质检','Save review')}}</button>
+      <button v-if="needsSave && !isReadOnly" class="primary" type="submit" :disabled="savingReview">{{savingReview?say('保存中…','Saving…'):say('保存质检','Save QA')}}</button>
       <button v-else-if="savedVersion" type="button" class="primary" :disabled="exporting" @click="download"><Download :size="15"/>{{say('输出图片','Export image')}}</button>
      </footer>
     </form>

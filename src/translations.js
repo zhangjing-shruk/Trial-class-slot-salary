@@ -1,7 +1,7 @@
 export const messages = {
  "教师 QA":"Teacher QA",
- "记录体验课质检，查看每月检查进度。":"Record trial class reviews and track monthly progress.",
- "质检记录已保存":"QA review saved",
+ "记录体验课质检，查看每月检查进度。":"Record trial class QA and track monthly progress.",
+ "质检记录已保存":"QA record saved",
  "扣款金额":"Deduction amount",
  "调整金额":"Adjustment amount",
  "输入要扣除的金额":"Enter the amount to deduct",

@@ -50,7 +50,7 @@ export async function teacherQAImage(teacher, record, en) {
  draw(en?'Trial class QA feedback':'体验课质检反馈',48,28,'#fff',true);
  const type=record.kind==='onboarding'
   ? (en?`New teacher · Class ${record.lesson}`:`新老师 · 第 ${record.lesson} 节课`)
-  : (en?'Monthly review':'月常规检查');
+  : (en?'Monthly QA':'月常规检查');
  draw(`${record.month}  ·  ${type}`,77,16,'#e4f2eb');
  let y=130;
  for(const [label,lines] of fields) {

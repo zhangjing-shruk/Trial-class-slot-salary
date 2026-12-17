@@ -118,7 +118,7 @@ async function syncTeacherQA(){
   clearTimeout(saveTimer);
   await saveShared();
  }
- if(sync.value.status!=='connected')throw Error(locale.value==='en'?'The review could not be synced. Check the shared data connection.':'质检记录未能同步，请检查共享数据连接。');
+ if(sync.value.status!=='connected')throw Error(locale.value==='en'?'The QA record could not be synced. Check the shared data connection.':'质检记录未能同步，请检查共享数据连接。');
  toast(tr('质检记录已保存'));
 }
 async function reloadShared(){

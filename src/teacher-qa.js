@@ -42,11 +42,11 @@ export function saveTeacherQA(data, teacherId, month, kind, lesson, draft) {
  const slot = qaSlots(data, teacher, month, kind).find(item => item.lesson === lesson);
  if (!slot || (teacher.deletedAt && !slot.record) ||
      (kind === 'onboarding' && teacher.qaJoinedOn?.slice(0,7) !== month))
-  fail('该老师没有此质检任务。','This review is not assigned to the teacher.');
+  fail('该老师没有此质检任务。','This QA task is not assigned to the teacher.');
  const date = draft.date;
  if (!isCalendarDate(date) || (teacher.qaJoinedOn && date < teacher.qaJoinedOn) ||
      (kind === 'monthly' && date.slice(0,7) !== month))
-  fail('请核对上课日期。常规检查须属于所选月份，新老师的上课日期须在建档日或之后。','Check the class date. Monthly reviews must use the selected month. The class cannot predate the teacher profile.');
+  fail('请核对上课日期。常规检查须属于所选月份，新老师的上课日期须在建档日或之后。','Check the class date. Monthly QA must use the selected month. The class cannot predate the teacher profile.');
  if (!isCalendarDate(draft.qaDate))
   fail('请选择有效的 QA 日期。','Select a valid QA date.');
  const replayUrl = draft.replayUrl.trim();
